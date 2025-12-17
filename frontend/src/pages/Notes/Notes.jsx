@@ -129,7 +129,7 @@ export default function Notes() {
   };
 
   return (
-    <div className="h-[calc(100vh-7rem)]">
+    <div className="h-[calc(100vh-8rem)] relative z-0">
       <div className="flex h-full gap-4">
         {/* Notes List Panel - Hidden on mobile when note is selected */}
         <div className={cn(

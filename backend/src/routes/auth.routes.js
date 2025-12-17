@@ -2,7 +2,7 @@ import express from 'express';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { v4 as uuidv4 } from 'uuid';
-import db from '../config/database.js';
+import { getDb, saveDatabase } from '../config/database.js';
 import { authenticate } from '../middleware/auth.middleware.js';
 import { validateRequest, loginSchema, refreshTokenSchema } from '../middleware/validate.middleware.js';
 
@@ -31,6 +31,7 @@ function generateTokens(userId) {
  * Store refresh token in database
  */
 function storeRefreshToken(userId, token) {
+  const db = getDb();
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + 7);
 
@@ -38,6 +39,7 @@ function storeRefreshToken(userId, token) {
     INSERT INTO refresh_tokens (id, user_id, token, expires_at)
     VALUES (?, ?, ?, ?)
   `).run(uuidv4(), userId, token, expiresAt.toISOString());
+  saveDatabase();
 }
 
 /**
@@ -46,6 +48,7 @@ function storeRefreshToken(userId, token) {
  */
 router.post('/login', validateRequest({ body: loginSchema }), (req, res) => {
   try {
+    const db = getDb();
     const { email, password } = req.body;
 
     // Find user by email
@@ -108,6 +111,7 @@ router.post('/login', validateRequest({ body: loginSchema }), (req, res) => {
  */
 router.post('/refresh', validateRequest({ body: refreshTokenSchema }), (req, res) => {
   try {
+    const db = getDb();
     const { refreshToken } = req.body;
 
     // Verify refresh token
@@ -155,6 +159,7 @@ router.post('/refresh', validateRequest({ body: refreshTokenSchema }), (req, res
 
     // Store new refresh token
     storeRefreshToken(user.id, tokens.refreshToken);
+    saveDatabase();
 
     res.json({
       success: true,
@@ -181,8 +186,10 @@ router.post('/refresh', validateRequest({ body: refreshTokenSchema }), (req, res
  */
 router.post('/logout', authenticate, (req, res) => {
   try {
+    const db = getDb();
     // Delete all refresh tokens for user
     db.prepare('DELETE FROM refresh_tokens WHERE user_id = ?').run(req.user.id);
+    saveDatabase();
 
     res.json({
       success: true,
@@ -204,6 +211,7 @@ router.post('/logout', authenticate, (req, res) => {
  */
 router.get('/me', authenticate, (req, res) => {
   try {
+    const db = getDb();
     const user = db.prepare(`
       SELECT id, email, name, role, avatar_url, created_at, updated_at 
       FROM users WHERE id = ?

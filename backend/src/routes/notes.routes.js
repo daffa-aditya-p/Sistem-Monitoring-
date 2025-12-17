@@ -1,6 +1,6 @@
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import db from '../config/database.js';
+import { getDb, saveDatabase } from '../config/database.js';
 import { authenticate, authorize, checkOwnership } from '../middleware/auth.middleware.js';
 import { validateRequest, createNoteSchema, updateNoteSchema, idParamSchema } from '../middleware/validate.middleware.js';
 
@@ -15,6 +15,7 @@ router.use(authenticate);
  */
 router.get('/', authorize('admin'), (req, res) => {
   try {
+    const db = getDb();
     const { search, favorite, tag, sort = 'updated_at', order = 'desc', page = 1, limit = 50 } = req.query;
     const userId = req.user.id;
     const offset = (page - 1) * limit;
@@ -46,7 +47,8 @@ router.get('/', authorize('admin'), (req, res) => {
 
     // Get total count
     const countQuery = `SELECT COUNT(*) as total FROM notes ${whereClause}`;
-    const { total } = db.prepare(countQuery).get(...params);
+    const countResult = db.prepare(countQuery).get(...params);
+    const total = countResult?.total || 0;
 
     // Get notes
     const query = `
@@ -56,7 +58,7 @@ router.get('/', authorize('admin'), (req, res) => {
       ORDER BY ${sortColumn} ${sortOrder}
       LIMIT ? OFFSET ?
     `;
-    const notes = db.prepare(query).all(...params, limit, offset);
+    const notes = db.prepare(query).all(...params, parseInt(limit), parseInt(offset));
 
     // Parse tags JSON
     const parsedNotes = notes.map(note => ({
@@ -93,6 +95,7 @@ router.get('/', authorize('admin'), (req, res) => {
  */
 router.get('/:id', authorize('admin'), validateRequest({ params: idParamSchema }), checkOwnership('note'), (req, res) => {
   try {
+    const db = getDb();
     const note = db.prepare(`
       SELECT id, title, content, is_favorite, tags, created_at, updated_at
       FROM notes WHERE id = ?
@@ -122,6 +125,7 @@ router.get('/:id', authorize('admin'), validateRequest({ params: idParamSchema }
  */
 router.post('/', authorize('admin'), validateRequest({ body: createNoteSchema }), (req, res) => {
   try {
+    const db = getDb();
     const { title, content, is_favorite, tags } = req.body;
     const id = uuidv4();
     const userId = req.user.id;
@@ -130,6 +134,8 @@ router.post('/', authorize('admin'), validateRequest({ body: createNoteSchema })
       INSERT INTO notes (id, user_id, title, content, is_favorite, tags, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, datetime('now'), datetime('now'))
     `).run(id, userId, title, content || '', is_favorite ? 1 : 0, JSON.stringify(tags || []));
+
+    saveDatabase();
 
     const note = db.prepare('SELECT * FROM notes WHERE id = ?').get(id);
 
@@ -157,6 +163,7 @@ router.post('/', authorize('admin'), validateRequest({ body: createNoteSchema })
  */
 router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, body: updateNoteSchema }), checkOwnership('note'), (req, res) => {
   try {
+    const db = getDb();
     const { title, content, is_favorite, tags } = req.body;
     const noteId = req.params.id;
 
@@ -194,6 +201,8 @@ router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, 
 
     db.prepare(`UPDATE notes SET ${updates.join(', ')} WHERE id = ?`).run(...params);
 
+    saveDatabase();
+
     const note = db.prepare('SELECT * FROM notes WHERE id = ?').get(noteId);
 
     res.json({
@@ -220,7 +229,9 @@ router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, 
  */
 router.delete('/:id', authorize('admin'), validateRequest({ params: idParamSchema }), checkOwnership('note'), (req, res) => {
   try {
+    const db = getDb();
     db.prepare('DELETE FROM notes WHERE id = ?').run(req.params.id);
+    saveDatabase();
 
     res.json({
       success: true,
@@ -232,34 +243,6 @@ router.delete('/:id', authorize('admin'), validateRequest({ params: idParamSchem
       success: false,
       error: 'Failed to delete note',
       code: 'DELETE_NOTE_ERROR'
-    });
-  }
-});
-
-/**
- * GET /api/notes/tags/all
- * Get all unique tags
- */
-router.get('/tags/all', authorize('admin'), (req, res) => {
-  try {
-    const notes = db.prepare('SELECT tags FROM notes WHERE user_id = ?').all(req.user.id);
-    
-    const allTags = new Set();
-    notes.forEach(note => {
-      const tags = JSON.parse(note.tags || '[]');
-      tags.forEach(tag => allTags.add(tag));
-    });
-
-    res.json({
-      success: true,
-      data: Array.from(allTags).sort()
-    });
-  } catch (error) {
-    console.error('Get tags error:', error);
-    res.status(500).json({
-      success: false,
-      error: 'Failed to get tags',
-      code: 'GET_TAGS_ERROR'
     });
   }
 });

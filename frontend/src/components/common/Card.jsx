@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion';
 import { cn } from '../../utils/helpers';
 
 export default function Card({
@@ -6,6 +5,7 @@ export default function Card({
   className,
   hover = false,
   padding = 'md',
+  animate = false,
   ...props
 }) {
   const paddingSizes = {
@@ -16,10 +16,7 @@ export default function Card({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3 }}
+    <div
       className={cn(
         'card',
         hover && 'card-hover cursor-pointer',
@@ -29,7 +26,7 @@ export default function Card({
       {...props}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 

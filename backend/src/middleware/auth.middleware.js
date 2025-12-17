@@ -1,5 +1,5 @@
 import jwt from 'jsonwebtoken';
-import db from '../config/database.js';
+import { getDb } from '../config/database.js';
 
 /**
  * Middleware to authenticate JWT tokens
@@ -21,6 +21,7 @@ export function authenticate(req, res, next) {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     
     // Get user from database
+    const db = getDb();
     const user = db.prepare('SELECT id, email, name, role FROM users WHERE id = ?').get(decoded.userId);
     
     if (!user) {
@@ -94,6 +95,7 @@ export function authorize(...allowedRoles) {
 export function checkOwnership(resourceType) {
   return async (req, res, next) => {
     try {
+      const db = getDb();
       const resourceId = req.params.id;
       const userId = req.user.id;
 

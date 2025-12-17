@@ -1,6 +1,6 @@
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import db from '../config/database.js';
+import { getDb, saveDatabase } from '../config/database.js';
 import { authenticate, authorize, checkOwnership } from '../middleware/auth.middleware.js';
 import { validateRequest, createProjectSchema, updateProjectSchema, idParamSchema } from '../middleware/validate.middleware.js';
 
@@ -15,6 +15,7 @@ router.use(authenticate);
  */
 router.get('/', authorize('admin'), (req, res) => {
   try {
+    const db = getDb();
     const { 
       search, status, language, priority, 
       sort = 'updated_at', order = 'desc', 
@@ -60,7 +61,8 @@ router.get('/', authorize('admin'), (req, res) => {
 
     // Get total count
     const countQuery = `SELECT COUNT(*) as total FROM projects ${whereClause}`;
-    const { total } = db.prepare(countQuery).get(...params);
+    const countResult = db.prepare(countQuery).get(...params);
+    const total = countResult?.total || 0;
 
     // Get projects
     const query = `
@@ -70,7 +72,7 @@ router.get('/', authorize('admin'), (req, res) => {
       ORDER BY ${sortColumn} ${sortOrder}
       LIMIT ? OFFSET ?
     `;
-    const projects = db.prepare(query).all(...params, limit, offset);
+    const projects = db.prepare(query).all(...params, parseInt(limit), parseInt(offset));
 
     // Parse tags JSON
     const parsedProjects = projects.map(project => ({
@@ -106,6 +108,7 @@ router.get('/', authorize('admin'), (req, res) => {
  */
 router.get('/stats', authorize('admin', 'demo'), (req, res) => {
   try {
+    const db = getDb();
     // For demo users, get admin's data for demonstration
     let userId;
     if (req.user.role === 'demo') {
@@ -128,7 +131,8 @@ router.get('/stats', authorize('admin', 'demo'), (req, res) => {
     }
 
     // Total projects
-    const { total } = db.prepare('SELECT COUNT(*) as total FROM projects WHERE user_id = ?').get(userId);
+    const totalResult = db.prepare('SELECT COUNT(*) as total FROM projects WHERE user_id = ?').get(userId);
+    const total = totalResult?.total || 0;
 
     // Projects by status
     const byStatus = db.prepare(`
@@ -181,6 +185,7 @@ router.get('/stats', authorize('admin', 'demo'), (req, res) => {
  */
 router.get('/:id', authorize('admin'), validateRequest({ params: idParamSchema }), checkOwnership('project'), (req, res) => {
   try {
+    const db = getDb();
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(req.params.id);
 
     res.json({
@@ -206,6 +211,7 @@ router.get('/:id', authorize('admin'), validateRequest({ params: idParamSchema }
  */
 router.post('/', authorize('admin'), validateRequest({ body: createProjectSchema }), (req, res) => {
   try {
+    const db = getDb();
     const {
       name, description, programming_language, repository_url, demo_url,
       status, priority, start_date, end_date, completion_percentage, tags
@@ -228,6 +234,8 @@ router.post('/', authorize('admin'), validateRequest({ body: createProjectSchema
       start_date || null, end_date || null,
       completion_percentage || 0, JSON.stringify(tags || [])
     );
+
+    saveDatabase();
 
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
 
@@ -254,6 +262,7 @@ router.post('/', authorize('admin'), validateRequest({ body: createProjectSchema
  */
 router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, body: updateProjectSchema }), checkOwnership('project'), (req, res) => {
   try {
+    const db = getDb();
     const {
       name, description, programming_language, repository_url, demo_url,
       status, priority, start_date, end_date, completion_percentage, tags
@@ -294,6 +303,8 @@ router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, 
 
     db.prepare(`UPDATE projects SET ${updates.join(', ')} WHERE id = ?`).run(...params);
 
+    saveDatabase();
+
     const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(projectId);
 
     res.json({
@@ -319,7 +330,9 @@ router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, 
  */
 router.delete('/:id', authorize('admin'), validateRequest({ params: idParamSchema }), checkOwnership('project'), (req, res) => {
   try {
+    const db = getDb();
     db.prepare('DELETE FROM projects WHERE id = ?').run(req.params.id);
+    saveDatabase();
 
     res.json({
       success: true,

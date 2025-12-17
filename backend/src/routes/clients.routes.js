@@ -1,6 +1,6 @@
 import express from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import db from '../config/database.js';
+import { getDb, saveDatabase } from '../config/database.js';
 import { authenticate, authorize, checkOwnership } from '../middleware/auth.middleware.js';
 import { validateRequest, createClientSchema, updateClientSchema, idParamSchema } from '../middleware/validate.middleware.js';
 
@@ -15,6 +15,7 @@ router.use(authenticate);
  */
 router.get('/', authorize('admin'), (req, res) => {
   try {
+    const db = getDb();
     const { 
       search, payment_status, payment_method,
       min_amount, max_amount, due_from, due_to,
@@ -74,7 +75,8 @@ router.get('/', authorize('admin'), (req, res) => {
 
     // Get total count
     const countQuery = `SELECT COUNT(*) as total FROM clients ${whereClause}`;
-    const { total } = db.prepare(countQuery).get(...params);
+    const countResult = db.prepare(countQuery).get(...params);
+    const total = countResult?.total || 0;
 
     // Get clients
     const query = `
@@ -84,7 +86,7 @@ router.get('/', authorize('admin'), (req, res) => {
       ORDER BY ${sortColumn} ${sortOrder}
       LIMIT ? OFFSET ?
     `;
-    const clients = db.prepare(query).all(...params, limit, offset);
+    const clients = db.prepare(query).all(...params, parseInt(limit), parseInt(offset));
 
     res.json({
       success: true,
@@ -114,6 +116,7 @@ router.get('/', authorize('admin'), (req, res) => {
  */
 router.get('/stats', authorize('admin', 'demo'), (req, res) => {
   try {
+    const db = getDb();
     // For demo users, get admin's data for demonstration
     let userId;
     if (req.user.role === 'demo') {
@@ -141,27 +144,31 @@ router.get('/stats', authorize('admin', 'demo'), (req, res) => {
     }
 
     // Total paid income
-    const { totalIncome } = db.prepare(`
+    const totalIncomeResult = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as totalIncome 
       FROM clients WHERE user_id = ? AND payment_status = 'sudah_bayar'
     `).get(userId);
+    const totalIncome = totalIncomeResult?.totalIncome || 0;
 
     // Pending income
-    const { pendingIncome } = db.prepare(`
+    const pendingIncomeResult = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as pendingIncome 
       FROM clients WHERE user_id = ? AND payment_status = 'pending'
     `).get(userId);
+    const pendingIncome = pendingIncomeResult?.pendingIncome || 0;
 
     // Outstanding (belum_bayar) income
-    const { outstandingIncome } = db.prepare(`
+    const outstandingIncomeResult = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as outstandingIncome 
       FROM clients WHERE user_id = ? AND payment_status = 'belum_bayar'
     `).get(userId);
+    const outstandingIncome = outstandingIncomeResult?.outstandingIncome || 0;
 
     // Total clients
-    const { totalClients } = db.prepare(`
+    const totalClientsResult = db.prepare(`
       SELECT COUNT(*) as totalClients FROM clients WHERE user_id = ?
     `).get(userId);
+    const totalClients = totalClientsResult?.totalClients || 0;
 
     // Income by payment status
     const byPaymentStatus = db.prepare(`
@@ -171,31 +178,34 @@ router.get('/stats', authorize('admin', 'demo'), (req, res) => {
     `).all(userId);
 
     // This month income (paid)
-    const { thisMonthIncome } = db.prepare(`
+    const thisMonthIncomeResult = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as thisMonthIncome 
       FROM clients 
       WHERE user_id = ? 
         AND payment_status = 'sudah_bayar'
         AND strftime('%Y-%m', payment_date) = strftime('%Y-%m', 'now')
     `).get(userId);
+    const thisMonthIncome = thisMonthIncomeResult?.thisMonthIncome || 0;
 
     // Last month income (paid)
-    const { lastMonthIncome } = db.prepare(`
+    const lastMonthIncomeResult = db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as lastMonthIncome 
       FROM clients 
       WHERE user_id = ? 
         AND payment_status = 'sudah_bayar'
         AND strftime('%Y-%m', payment_date) = strftime('%Y-%m', 'now', '-1 month')
     `).get(userId);
+    const lastMonthIncome = lastMonthIncomeResult?.lastMonthIncome || 0;
 
     // Overdue count (unpaid and past due date)
-    const { overdueCount } = db.prepare(`
+    const overdueCountResult = db.prepare(`
       SELECT COUNT(*) as overdueCount 
       FROM clients 
       WHERE user_id = ? 
         AND payment_status IN ('belum_bayar', 'pending')
         AND due_date < date('now')
     `).get(userId);
+    const overdueCount = overdueCountResult?.overdueCount || 0;
 
     // Monthly income (last 12 months)
     const monthlyIncome = db.prepare(`
@@ -240,6 +250,7 @@ router.get('/stats', authorize('admin', 'demo'), (req, res) => {
  */
 router.get('/:id', authorize('admin'), validateRequest({ params: idParamSchema }), checkOwnership('client'), (req, res) => {
   try {
+    const db = getDb();
     const client = db.prepare('SELECT * FROM clients WHERE id = ?').get(req.params.id);
 
     res.json({
@@ -262,6 +273,7 @@ router.get('/:id', authorize('admin'), validateRequest({ params: idParamSchema }
  */
 router.post('/', authorize('admin'), validateRequest({ body: createClientSchema }), (req, res) => {
   try {
+    const db = getDb();
     const {
       company_name, contact_person, email, phone,
       project_name, amount, payment_status, payment_method,
@@ -285,6 +297,8 @@ router.post('/', authorize('admin'), validateRequest({ body: createClientSchema 
       invoice_number || '', payment_date || null, due_date || null, description || ''
     );
 
+    saveDatabase();
+
     const client = db.prepare('SELECT * FROM clients WHERE id = ?').get(id);
 
     res.status(201).json({
@@ -307,6 +321,7 @@ router.post('/', authorize('admin'), validateRequest({ body: createClientSchema 
  */
 router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, body: updateClientSchema }), checkOwnership('client'), (req, res) => {
   try {
+    const db = getDb();
     const {
       company_name, contact_person, email, phone,
       project_name, amount, payment_status, payment_method,
@@ -344,6 +359,8 @@ router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, 
 
     db.prepare(`UPDATE clients SET ${updates.join(', ')} WHERE id = ?`).run(...params);
 
+    saveDatabase();
+
     const client = db.prepare('SELECT * FROM clients WHERE id = ?').get(clientId);
 
     res.json({
@@ -366,7 +383,9 @@ router.put('/:id', authorize('admin'), validateRequest({ params: idParamSchema, 
  */
 router.delete('/:id', authorize('admin'), validateRequest({ params: idParamSchema }), checkOwnership('client'), (req, res) => {
   try {
+    const db = getDb();
     db.prepare('DELETE FROM clients WHERE id = ?').run(req.params.id);
+    saveDatabase();
 
     res.json({
       success: true,

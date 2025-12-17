@@ -63,11 +63,11 @@ app.use(errorHandler);
 // Initialize database and start server
 const startServer = async () => {
   try {
-    // Initialize database with tables and seed data
-    initializeDatabase();
+    // Initialize database with tables and seed data (async for sql.js)
+    await initializeDatabase();
     console.log('✅ Database initialized successfully');
 
-    app.listen(PORT, () => {
+    app.listen(PORT, '0.0.0.0', () => {
       console.log(`
 ╔════════════════════════════════════════════════════════════╗
 ║                                                            ║
