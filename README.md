@@ -67,8 +67,8 @@ Financial overview cards with sortable datatable.
 
 ### 1. Clone the repository
 ```bash
-git clone https://github.com/yourusername/daffahub.git
-cd daffahub
+git clone https://github.com/daffa-aditya-p/Sistem-Monitoring-.git
+cd Sistem-Monitoring-
 ```
 
 ### 2. Install Backend Dependencies
@@ -105,6 +105,58 @@ npm run dev
 
 ### 6. Access the Application
 Open http://localhost:5173 in your browser.
+
+---
+
+## 📱 Running on Termux (Android)
+
+DaffaHub is fully compatible with Termux! Follow these steps:
+
+### 1. Install Required Packages
+```bash
+pkg update && pkg upgrade
+pkg install nodejs git python make clang
+```
+
+### 2. Clone and Setup
+```bash
+git clone https://github.com/daffa-aditya-p/Sistem-Monitoring-.git
+cd Sistem-Monitoring-
+```
+
+### 3. Install Backend
+```bash
+cd backend
+npm install
+cp .env.example .env
+```
+
+### 4. Install Frontend
+```bash
+cd ../frontend
+npm install
+```
+
+### 5. Run the Application
+
+**Terminal 1 (Backend):**
+```bash
+cd backend && npm run dev
+```
+
+**Terminal 2 (Frontend) - Use `--host` for mobile access:**
+```bash
+cd frontend && npm run dev -- --host
+```
+
+### 6. Access from Browser
+- Open your Android browser
+- Go to `http://localhost:5173` or the network URL shown in terminal
+
+### Termux Tips:
+- Use `termux-wake-lock` to prevent Termux from sleeping
+- Split terminal with `Ctrl+Alt+←/→` in Termux
+- For production, build frontend with `npm run build` and serve static files
 
 ## 🔑 Default Credentials
 
